@@ -488,5 +488,245 @@ bake(f=>button.textContent=`Painting the universe… ${Math.round(f*100)}%`)
 document.getElementById("c").onclick=()=>{tap=now_t};
 requestAnimationFrame(loop);
 </script>
+<!-- Paste all of this just above </body> -->
+<script id="galFS" type="x-shader/x-fragment">precision highp float;
+uniform vec2 res;
+float h(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
+float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
+float f(vec2 p){float v=0.,a=.5;for(int i=0;i<7;i++){v+=a*n(p);p=mat2(1.6,1.2,-1.2,1.6)*p;a*=.5;}return v;}
+mat2 rot(float a){return mat2(cos(a),sin(a),-sin(a),cos(a));}
+vec3 stars(vec2 q,float cell,float keep,float size){vec2 g=floor(q/cell),o=fract(q/cell)-.5;float r=h(g+cell);
+ if(r<keep)return vec3(0);vec2 j=vec2(h(g+1.3),h(g+7.1))-.5;float d=length(o-j*.6)*cell;
+ float b=pow(h(g+3.7),4.)*2.+.15;vec3 col=mix(vec3(1,.72,.5),vec3(.62,.76,1),h(g+9.2));return col*b*exp(-d*d/(size*size));}
+void main(){
+ vec2 q=vec2(gl_FragCoord.x,res.y-gl_FragCoord.y)*720./res.x;
+ vec2 p=rot(.55)*(q-vec2(350,600));p.y/=.5;p/=330.;
+ float r=length(p);
+ vec2 w=rot(-2.3*log(r+.12))*p;            // coordinates that wind with the arms
+ w+=.34*(vec2(f(p*3.+5.),f(p*3.+11.))-.5);
+ float th=atan(w.y,w.x);
+ float arm=pow(.5+.5*cos(2.*th),2.2)+.35*pow(.5+.5*cos(4.*th+1.7),5.);
+ float clump=f(w*7.),fine=f(w*30.+3.);
+ float disk=exp(-r*2.)*smoothstep(1.75,.7,r);
+ vec3 c=vec3(.004,.006,.014)+vec3(.05,.02,.08)*pow(f(q/260.),3.)+vec3(0,.04,.06)*pow(f(q/190.+9.),4.);
+ vec3 young=mix(vec3(.32,.5,1.),vec3(.8,.86,1.),fine);
+ c+=mix(vec3(.85,.62,.48),young,smoothstep(.1,.55,r))*disk*(.22+5.*arm*clump*clump*1.7)*(.4+fine*1.2);
+ c+=vec3(1.,.28,.5)*smoothstep(.66,.82,n(w*26.))*arm*disk*3.5*smoothstep(.15,.4,r);
+ float lane=pow(.5+.5*cos(2.*th+1.25),3.);
+ float fil=pow(1.-abs(2.*f(w*8.+17.)-1.),3.);
+ float tau=(lane*1.6+.35)*fil*smoothstep(.04,.2,r)*smoothstep(1.3,.35,r)*(.5+f(w*30.))*1.8;
+ c*=exp(-tau*vec3(.75,1.05,1.5));
+ c+=vec3(1.,.8,.52)*(exp(-r*r*55.)*2.4+exp(-r*8.)*.7)*(1.-.35*tau);
+ float dens=clamp(disk*(arm+.25)*2.2,0.,1.);
+ c+=stars(q,3.,.97-.3*dens,.75)*(.35+dens);
+ c+=stars(q+17.,5.,.985-.1*dens,1.)*.9;
+ c+=stars(q+41.,23.,.9,1.5)*1.3;
+ c+=stars(q+83.,90.,.86,2.2)*2.;
+ vec2 s=q-vec2(500,760);float d=length(s);      // the star the journey dives into
+ c+=vec3(.55,.75,1.)*(exp(-d*d/18.)*3.+exp(-d/14.)*.6+(exp(-abs(s.x)*1.6-abs(s.y)/28.)+exp(-abs(s.y)*1.6-abs(s.x)/28.))*.9);
+ c=1.-exp(-c*1.35);
+ c=pow(c,vec3(.92));
+ gl_FragColor=vec4(c+(h(q)-.5)/200.,1);}
+</script>
+<script id="lakeFS" type="x-shader/x-fragment">
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform vec2 res;uniform float T,day,season;
+float wt(float k){float d=abs(season-k);return max(0.,1.-min(d,4.-d));}
+vec3 sun;float night;
+float hs(vec2 p){p=fract(p*vec2(.1031,.1137));p+=dot(p,p.yx+19.19);return fract((p.x+p.y)*p.x);}
+vec3 nd(vec2 x){vec2 i=floor(x),f=fract(x),u=f*f*(3.-2.*f),du=6.*f*(1.-f);
+float a=hs(i),b=hs(i+vec2(1,0)),c=hs(i+vec2(0,1)),d=hs(i+1.);
+return vec3(a+(b-a)*u.x+(c-a)*u.y+(a-b-c+d)*u.x*u.y,du*(vec2(b-a,c-a)+(a-b-c+d)*u.yx));}
+float fbm(vec2 p){float a=0.,b=.5;for(int i=0;i<5;i++){a+=b*nd(p).x;p=mat2(1.6,1.2,-1.2,1.6)*p;b*=.5;}return a;}
+float h(vec2 p,int oct){float amp=.3+8.5*smoothstep(1.5,15.,abs(p.x+sin(p.y*.09)*3.));
+vec2 q=p*.14,d=vec2(0);float a=0.,b=1.;
+for(int i=0;i<9;i++){if(i>=oct)break;vec3 n=nd(q);d+=n.yz;a+=b*n.x/(1.+dot(d,d));b*=.5;q=mat2(1.6,1.2,-1.2,1.6)*q;}
+return a*amp-.8;}
+float march(vec3 ro,vec3 rd){float t=.1;for(int i=0;i<110;i++){vec3 p=ro+rd*t;float d=p.y-h(p.xz,6);if(d<.003*t)return t;t+=d*.5;if(t>70.||(p.y>9.&&rd.y>0.))break;}return -1.;}
+vec3 sky(vec3 rd){float y=max(rd.y,0.),low=1.-smoothstep(0.,.65,sun.y);
+vec3 c=mix(mix(vec3(.55,.72,.92),vec3(1.,.36,.12),low),mix(vec3(.08,.25,.6),vec3(.12,.13,.34),low),pow(y,.45));
+c=mix(c,mix(vec3(.025,.05,.11),vec3(.002,.004,.018),pow(y,.4)),night);
+float s=max(dot(rd,sun),0.);c+=(1.-night)*vec3(1.,.65,.35)*(pow(s,8.)*.35+pow(s,900.)*6.);
+vec2 sp=rd.xz/(rd.y+.25)*220.;float st=step(.985,hs(floor(sp)))*smoothstep(.45,0.,length(fract(sp)-.5));
+c+=night*st*y*3.*(.7+.3*sin(T*3.+hs(floor(sp))*60.));
+vec3 m=normalize(vec3(-.3,.33,1.));float md=dot(rd,m);
+c+=night*(vec3(.9,.95,1.)*smoothstep(.99965,.9998,md)*(1.+fbm(rd.xy*90.))+vec3(.1,.14,.25)*pow(max(md,0.),200.));
+if(rd.y>0.){float au=0.;vec3 col=vec3(0);
+for(int i=0;i<14;i++){float z=(1.+(float(i)+hs(gl_FragCoord.xy))*.09)/(rd.y+.12);vec2 q=rd.xz*z;
+float w=fbm(vec2(q.x*.7+T*.04,q.y*.25));float band=pow(max(0.,1.-abs(sin(q.x*.9+w*6.+T*.08))),9.)*fbm(vec2(q.x*7.,T*.25));
+col+=band*mix(vec3(.05,1.,.45),vec3(.55,.15,.9),float(i)/13.);}
+c+=night*col*.22*smoothstep(0.,.15,rd.y);
+vec2 q=rd.xz/(rd.y+.08);float cl=smoothstep(.5,.85,fbm(q*vec2(.6,1.3)+T*.02));
+vec3 cc=mix(mix(vec3(1.),vec3(1.,.5,.38),low),vec3(.03,.045,.09),night);c=mix(c,cc,cl*.65*smoothstep(0.,.12,rd.y));}
+return c;}
+vec3 land(vec3 ro,vec3 rd,float t){vec3 p=ro+rd*t;float e=.004*t+.004;
+vec3 n=normalize(vec3(h(p.xz-vec2(e,0),9)-h(p.xz+vec2(e,0),9),2.*e,h(p.xz-vec2(0,e),9)-h(p.xz+vec2(0,e),9)));
+float g=fbm(p.xz*4.);
+vec3 m=mix(vec3(.09,.065,.05),vec3(.22,.17,.13),fbm(vec2(p.y*5.+g,p.x*.3)));
+float sp=wt(0.),su=wt(1.),au=wt(2.),wi=wt(3.);
+float cr=nd(p.xz*11.).x,pa=smoothstep(.35,.65,fbm(p.xz*1.3));
+vec3 veg=sp*mix(vec3(.11,.2,.035),vec3(.65,.27,.36),smoothstep(.62,.78,cr)*pa)+su*vec3(.025,.085,.012)+au*mix(vec3(.45,.09,.008),vec3(.5,.27,.015),pa)+wi*vec3(.05,.075,.075);
+m=mix(m,veg*(.45+1.1*cr),smoothstep(2.6,.9,p.y+g)*smoothstep(.4,.7,n.y));
+float line=sp*1.7+su*3.1+au*2.3-wi*.6;
+m=mix(m,vec3(.8,.85,.92),smoothstep(line,line+1.1,p.y+g*1.5)*smoothstep(.45,.75,n.y+g*.2+wi*.12));
+vec3 l=night>.5?normalize(vec3(-.3,.5,.8)):sun;
+float sh=1.,s=.15;for(int i=0;i<24;i++){vec3 q=p+l*s;float d=q.y-h(q.xz,5);sh=min(sh,8.*d/s);s+=clamp(d,.12,1.);if(sh<0.)break;}sh=clamp(sh,0.,1.);
+float low=1.-smoothstep(0.,.65,sun.y);
+vec3 lc=mix(mix(vec3(1.7,1.55,1.35),vec3(2.2,.95,.4),low),vec3(.12,.18,.34),night);
+vec3 amb=mix(vec3(.28,.38,.6),vec3(.03,.08,.11),night);
+vec3 c=m*(lc*max(dot(n,l),0.)*sh+amb*(.5+.5*n.y));
+vec3 fd=normalize(vec3(rd.x,.03,rd.z));
+return mix(c,sky(fd),1.-exp(-pow(t*.011,1.6)));}
+void main(){vec2 uv=(gl_FragCoord.xy-.5*res)/res.y;
+float a=day*3.14159;sun=normalize(vec3(cos(a)*.8,sin(a)*.7-.12,.75));night=smoothstep(.06,-.09,sun.y);
+vec3 ro=vec3(0,1.1,T*.2),rd=normalize(vec3(uv.x,uv.y+.08,1.15));
+float t=march(ro,rd),tw=rd.y<0.?-ro.y/rd.y:-1.;vec3 c;
+if(tw>0.&&(t<0.||tw<t)){vec3 p=ro+rd*tw;vec2 q=p.xz*vec2(2.,5.)+vec2(0,T*.7);vec3 n1=nd(q),n2=nd(q*2.3-T*.6);
+vec3 n=normalize(vec3((n1.y+n2.y*.5)*.025,1.,(n1.z+n2.z*.5)*.025*(1.-.85*wt(3.))));vec3 r=reflect(rd,n);r.y=abs(r.y);
+float u=march(p,r);vec3 rc=u>0.?land(p,r,u):sky(r);
+float fr=.25+.75*pow(1.-max(dot(-rd,n),0.),4.);c=mix(vec3(.004,.02,.025),rc,fr);
+float ice=wt(3.)*smoothstep(.42,.7,fbm(p.xz*.9));c=mix(c,mix(vec3(.42,.53,.66),vec3(.03,.06,.11),night)+rc*.2,ice*.8);
+c=mix(c,sky(normalize(vec3(rd.x,.03,rd.z))),1.-exp(-pow(tw*.01,1.6)));}
+else c=t>0.?land(ro,rd,t):sky(rd);
+c*=.75;c=c*(2.51*c+.03)/(c*(2.43*c+.59)+.14);c=pow(c,vec3(.4545));
+vec2 v=gl_FragCoord.xy/res;c*=.6+.4*pow(16.*v.x*v.y*(1.-v.x)*(1.-v.y),.15);
+gl_FragColor=vec4(c+(hs(gl_FragCoord.xy)-.5)/255.,1.);}
+</script>
+<script>
+/* ===== Four seasons prologue: add-on only, nothing above is edited ===== */
+(()=>{
+const FSL=document.getElementById("lakeFS").textContent;
+// season, time of day, caption
+const ACTS=[[0,.8,"Spring"],[1,.76,"Summer"],[2,.86,"Autumn"],[3,.84,"Winter"],[3,1.22,"One last night…"]];
+const S=1.4, TOTAL=S*5+.6, FAST=2.4, HOR=Math.round(H*.58);
+const art=[]; let done=false;
+async function paint(){
+  const c=make(W,H), gl=c.getContext("webgl",{preserveDrawingBuffer:true});
+  if(!gl) throw new Error("no WebGL");
+  const pr=gl.createProgram();
+  [[gl.VERTEX_SHADER,"attribute vec2 v;void main(){gl_Position=vec4(v,0,1);}"],[gl.FRAGMENT_SHADER,FSL]].forEach(([type,src])=>{
+    const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);gl.attachShader(pr,sh)});
+  gl.bindAttribLocation(pr,0,"p");gl.linkProgram(pr);
+  if(!gl.getProgramParameter(pr,gl.LINK_STATUS)) throw new Error("lake shader failed");
+  gl.useProgram(pr);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+  const U=n=>gl.getUniformLocation(pr,n);
+  gl.viewport(0,0,W,H);gl.enable(gl.SCISSOR_TEST);gl.uniform2f(U("res"),W,H);gl.uniform1f(U("T"),3);
+  const strip=async y=>{ if(y>=H) return;
+    gl.scissor(0,y,W,64);gl.drawArrays(gl.TRIANGLES,0,3);gl.finish();await pause();await strip(y+64) };
+  const act=async i=>{ if(i>=ACTS.length) return;
+    button.textContent=`Painting the seasons… ${i+1}/${ACTS.length}`;
+    gl.uniform1f(U("season"),ACTS[i][0]);gl.uniform1f(U("day"),ACTS[i][1]);
+    await strip(0);
+    if(gl.isContextLost()) throw new Error("context lost");
+    const pic=make(W,H);pic.getContext("2d").drawImage(c,0,0);art.push(pic);await act(i+1) };
+  await act(0);
+  const gp=gl.createProgram();
+  [[gl.VERTEX_SHADER,"attribute vec2 v;void main(){gl_Position=vec4(v,0,1);}"],[gl.FRAGMENT_SHADER,document.getElementById("galFS").textContent]].forEach(([type,src])=>{
+    const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);gl.attachShader(gp,sh)});
+  gl.bindAttribLocation(gp,0,"p");gl.linkProgram(gp);
+  if(gl.getProgramParameter(gp,gl.LINK_STATUS)){
+    gl.useProgram(gp);gl.uniform2f(gl.getUniformLocation(gp,"res"),W,H);button.textContent="Painting the galaxy…";
+    await strip(0);
+    if(!gl.isContextLost()){const pic=make(W,H);pic.getContext("2d").drawImage(c,0,0);if(journeyOK)pics[0]=pic}
+  } else console.warn("Keeping the first galaxy");
+  gl.getExtension("WEBGL_lose_context")?.loseContext();
+  done=true;
+}
+const layer=make(W,H), lx=layer.getContext("2d");
+function scene(c,i,T){ // one steady camera, so the world itself seems to change
+  const z=1.03+.11*ease(T/TOTAL);
+  c.save();c.translate(W/2+Math.sin(T*.35)*W*.012,HOR);c.scale(z,z);c.translate(-W/2,-HOR);
+  c.drawImage(art[i],0,0);
+  Array.from({length:Math.ceil((H-HOR)/5)},(_,n)=>{const y=HOR+n*5,dx=Math.sin(T*2.4+n*.55)*(.6+n*.07)*W/720;
+    c.drawImage(art[i],0,y,W,5,dx,y,W,5)});
+  c.restore();
+}
+function flakes(i,T,alpha){
+  const k=i===4?3:ACTS[i][0], col=["#ffc4d6","#eaff8a","#e8791c","#ffffff"][k], v=[40,-14,70,55][k];
+  out.fillStyle=col;
+  Array.from({length:90},(_,n)=>{
+    const y=((rand(n+99)*H+T*v*5*(1+rand(n)))%H+H)%H, x=((rand(n)*W+T*W*.22*(.4+rand(n+3))+Math.sin(T*3+n)*30)%W+W)%W, r=(2+rand(n+7)*3)*[1.6,1,2.2,1][k]*W/720;
+    out.globalAlpha=alpha*(k===1?.5+.5*Math.sin(T*3+n):.85);
+    out.beginPath();out.ellipse(x,y,r,k%2?r:r*.5,T+n,0,7);out.fill()});
+  out.globalAlpha=1;
+}
+// the golden butterfly that leads the story
+function path(T){
+  const free=[W*(.5+.33*Math.sin(T*1.15)),H*(.46+.14*Math.sin(T*1.9+1))];
+  const k=ease((T-S*4)/1.4), star=[W*500/720,H*760/1280]; // it ends as the star your journey dives into
+  const rise=ease(T/1.2);
+  return [free[0]+(star[0]-free[0])*k, (free[1]+(star[1]-free[1])*k)*rise+H*.8*(1-rise)];
+}
+function butterfly(x,y,size,T,alpha){
+  const f=.25+.75*Math.abs(Math.sin(T*11));
+  out.save();out.translate(x,y);out.rotate(Math.sin(T*2.3)*.25);out.globalAlpha=alpha;out.globalCompositeOperation="lighter";
+  const halo=out.createRadialGradient(0,0,0,0,0,size*2.6);halo.addColorStop(0,"rgba(255,200,90,.65)");halo.addColorStop(1,"rgba(255,160,40,0)");
+  out.fillStyle=halo;out.fillRect(-size*2.6,-size*2.6,size*5.2,size*5.2);out.globalCompositeOperation="source-over";
+  [-1,1].forEach(side=>{out.save();out.scale(side*f,1);
+    out.fillStyle="#ffc04a";out.beginPath();out.moveTo(0,0);out.bezierCurveTo(size*.3,-size*1.3,size*1.5,-size*1.1,size*1.1,-size*.2);out.bezierCurveTo(size*.9,size*.1,size*.3,size*.1,0,0);out.fill();
+    out.fillStyle="#ff8a5c";out.beginPath();out.moveTo(0,0);out.bezierCurveTo(size*1.2,0,size,size,size*.45,size*.9);out.bezierCurveTo(size*.1,size*.75,0,size*.3,0,0);out.fill();
+    out.restore()});
+  out.fillStyle="#fff6d8";out.beginPath();out.ellipse(0,0,size*.09,size*.5,0,0,7);out.fill();
+  out.restore();
+}
+function sparks(T,alpha){
+  out.save();out.globalCompositeOperation="lighter";out.fillStyle="#ffd98a";
+  Array.from({length:44},(_,n)=>{const age=n*.028,[x,y]=path(Math.max(0,T-age));
+    out.globalAlpha=alpha*(1-n/44);out.beginPath();out.arc(x+Math.sin(n*9+T*3)*age*40,y+age*70,W*.007*(1-n/50),0,7);out.fill();
+    if(n%4===0&&y<HOR){out.globalAlpha*=.35;out.fillRect(x-W*.02+Math.sin(T*5+n)*6,2*HOR-y+age*40,W*.04,3)}});
+  out.restore();
+}
+function words(text,alpha){
+  out.globalAlpha=alpha;out.font=`italic ${Math.round(W*.055)}px Georgia,serif`;out.textAlign="center";
+  out.shadowColor="#000";out.shadowBlur=14;out.fillStyle="#fff0dc";out.fillText(text,W/2,H*.92);out.shadowBlur=0;out.globalAlpha=1;
+}
+function prologue(T){
+  out.setTransform(1,0,0,1,0,0);out.globalAlpha=1;out.globalCompositeOperation="source-over";out.imageSmoothingEnabled=true;
+  const i=Math.min(4,Math.floor(T/S)), p=T-i*S;
+  if(i>0&&p<.8){ // the new season spreads outward from the butterfly
+    scene(out,i-1,T);flakes(i-1,T,1-p/.8);
+    const [x,y]=path(i*S), r=1+Math.hypot(W,H)*1.15*ease(p/.8);
+    lx.globalCompositeOperation="source-over";lx.clearRect(0,0,W,H);scene(lx,i,T);
+    const g=lx.createRadialGradient(x,y,r*.55,x,y,r);g.addColorStop(0,"#000");g.addColorStop(1,"rgba(0,0,0,0)");
+    lx.globalCompositeOperation="destination-in";lx.fillStyle=g;lx.fillRect(0,0,W,H);
+    out.drawImage(layer,0,0);flakes(i,T,p/.8);
+    out.strokeStyle="#ffe2a0";out.lineWidth=W*.006;out.globalAlpha=.6*(1-p/.8);out.beginPath();out.arc(x,y,r*.75,0,7);out.stroke();out.globalAlpha=1;
+  } else {scene(out,i,T);flakes(i,T,1)}
+  const end=ease((T-TOTAL+.8)/.8);
+  if(end>0&&journeyOK){out.globalAlpha=end;journey(0);out.globalAlpha=1;
+    out.save();out.globalAlpha=1-end;scene(out,i,T);out.restore()}
+  const [bx,by]=path(T);sparks(T,1-end);butterfly(bx,by,W*.065*(1-.85*ease((T-S*4)/1.4)),T,1-end*.6);
+  words(ACTS[i][2],ease(p/.2)*(1-ease((p-S+.2)/.2))*(1-end));
+  if(T<.8){out.fillStyle=`rgba(0,0,0,${1-T/.8})`;out.fillRect(0,0,W,H)}
+}
+const oldFrame=frame, oldStart=autoStart;
+frame=T=>{
+  if(done&&T<TOTAL){now_t=0;prologue(T);return}
+  const u=done?T-TOTAL:T, zoom=INTRO/FAST;
+  oldFrame(!journeyOK?u:u<zoom?u*FAST:u-zoom+INTRO);
+  if(done&&journeyOK&&u<zoom){ // warp streaks on the dive, then a flash on arrival
+    out.save();out.globalCompositeOperation="lighter";out.strokeStyle="#cfe4ff";out.lineWidth=W*.003;
+    const power=Math.sin(Math.PI*u/zoom);
+    Array.from({length:70},(_,n)=>{const a=rand(n+5)*6.283,q=(rand(n+31)+u*(.9+rand(n)))%1,r=W*.2+q*q*H*.7,len=W*.14*q*power;
+      out.globalAlpha=.5*q*power;out.beginPath();out.moveTo(W/2+Math.cos(a)*r,H/2+Math.sin(a)*r);out.lineTo(W/2+Math.cos(a)*(r+len),H/2+Math.sin(a)*(r+len));out.stroke()});
+    out.restore();
+  }
+  if(done&&journeyOK&&u>=zoom&&u<zoom+.5){out.fillStyle=`rgba(255,244,220,${1-(u-zoom)/.5})`;out.fillRect(0,0,W,H)}
+  const k=u-(journeyOK?zoom:0); // one last glimpse as it flies off over the kitten
+  if(done&&k>.4&&k<4) butterfly(W*(.75+.35*ease((k-.4)/3.6)),H*(.5-.55*ease((k-.4)/3.6))+Math.sin(k*5)*20,W*.04,T,1);
+};
+autoStart=()=>{
+  ready=false;button.disabled=true;
+  paint().catch(err=>console.warn("Skipping the seasons:",err))
+    .finally(()=>{ready=true;button.disabled=false;oldStart()});
+};
+})();
+</script>
 </body>
 </html>
